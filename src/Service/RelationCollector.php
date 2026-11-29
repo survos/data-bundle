@@ -58,10 +58,45 @@ final class RelationCollector
 
     private int $linkCount = 0;
 
+    /** @var array<string, ?string> creator text => kind the classifier decided, or null to leave it to PersonName */
+    private array $kinds = [];
+
+    /**
+     * @param ?\Closure(list<string>): array<string, ?string> $classifier decides person or organization for many creator
+     *                                                                    strings at once (e.g. survos/names-bundle's NameParser); a
+     *                                                                    value it returns no kind for falls back to {@see PersonName}
+     */
     public function __construct(
         private readonly string $normalizeDir,
         private readonly SluggerInterface $slugger = new AsciiSlugger(),
+        private readonly ?\Closure $classifier = null,
     ) {
+    }
+
+    /**
+     * Classify these creator strings in one call before add() sees them, so a lexicon-backed classifier
+     * queries once per batch instead of once per row. Without a classifier this does nothing.
+     *
+     * @param iterable<string> $values
+     */
+    public function prime(iterable $values): void
+    {
+        if (null === $this->classifier) {
+            return;
+        }
+        $todo = [];
+        foreach ($values as $value) {
+            $value = trim($value);
+            if ('' !== $value && !\array_key_exists($value, $this->kinds)) {
+                $todo[$value] = true;
+            }
+        }
+        foreach (array_chunk(array_keys($todo), 5000) as $chunk) {
+            $kinds = ($this->classifier)(array_map('strval', $chunk));
+            foreach ($chunk as $value) {
+                $this->kinds[(string) $value] = $kinds[(string) $value] ?? null;
+            }
+        }
     }
 
     /**
@@ -94,6 +129,11 @@ final class RelationCollector
                     $this->linkTypes[LinkTypeRow::keyOf($core, $linkType, $objectCore)] ??= new LinkTypeRow($linkType, $core, $objectCore, reverseCode: $reverseCode);
                 }
                 $parsed = PersonName::parse($value);
+                if (null !== $this->classifier && !\array_key_exists($value, $this->kinds)) {
+                    $this->prime([$value]);
+                }
+                // The classifier decides the kind; PersonName still supplies label and life dates, so ids stay stable.
+                $parsed['kind'] = $this->kinds[$value] ?? $parsed['kind'];
                 $entityCore = match ($parsed['kind']) {
                     ContentType::PERSON => Core::PERSON,
                     ContentType::ORGANIZATION, Core::ORGANISATION => Core::ORGANISATION,

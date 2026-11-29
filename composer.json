@@ -21,6 +21,9 @@
         "symfony/framework-bundle": "^8.1",
         "symfony/console": "^8.1"
     },
+    "suggest": {
+        "survos/names-bundle": "Classifies creator strings as person or organization from SSA given names and Census surnames"
+    },
     "extra": {
         "symfony": {
             "require": "^8.1"

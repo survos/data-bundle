@@ -46,6 +46,26 @@ final class RelationCollectorTest extends TestCase
         }
     }
 
+    public function testClassifierDecidesKindAndPersonNameKeepsLabelAndDates(): void
+    {
+        $calls = 0;
+        $classifier = static function (array $values) use (&$calls): array {
+            ++$calls;
+
+            return ['Bailey' => ContentType::PERSON, 'Smith, Jane, 1900-1980' => ContentType::PERSON] + array_fill_keys($values, null);
+        };
+        $collector = new RelationCollector($this->dir, classifier: $classifier);
+        $collector->prime(['Bailey', 'Boston Public Library', 'Smith, Jane, 1900-1980']);
+        $collector->add(Core::PERSON, 'created', 'created_by', Core::OBJECT, '1', ['Bailey', 'Boston Public Library', 'Smith, Jane, 1900-1980'], personName: true);
+        $collector->finalize();
+        self::assertSame(1, $calls, 'primed values are not classified again');
+        $people = $this->rows(Core::PERSON);
+        self::assertSame(['bailey', 'smith-jane'], array_column($people, ItemField::ID));
+        self::assertSame(1900, $people[1]['birth']);
+        // Unknown to the classifier: PersonName's institutional vocabulary still makes it an organization.
+        self::assertSame(['boston-public-library'], array_column($this->rows(Core::ORGANISATION), ItemField::ID));
+    }
+
     public function testRebuildMovesLegacyOrganizationsWithoutErasingOtherProducers(): void
     {
         $old = new LinkTypeRow('created', Core::PERSON, Core::OBJECT, reverseCode: 'created_by');
